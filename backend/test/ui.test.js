@@ -1,8 +1,20 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readingFreshness, sessionIsRecent } = require('../../frontend/js/dashboard-model');
-const { trendModel } = require('../../frontend/js/charts');
+const { chartModel, trendModel, isHighTemperature } = require('../../frontend/js/charts');
 const now = Date.parse('2026-11-17T15:00:00Z');
+
+test('la alerta se activa solo para temperaturas superiores a 80 °C', () => {
+  for (const value of [null, undefined, NaN, Infinity, 79.99, 80]) {
+    assert.equal(isHighTemperature(value), false);
+  }
+  assert.equal(isHighTemperature(80.01), true);
+  const rows = [{ created_at: new Date(now).toISOString(), temperatura: 80, humedad: 90 }];
+  assert.equal(chartModel(rows, 'temperatura').aboveLimit, false);
+  rows.push({ created_at: new Date(now + 3000).toISOString(), temperatura: 81 });
+  assert.equal(chartModel(rows, 'temperatura').aboveLimit, true);
+  assert.equal(chartModel(rows, 'humedad').aboveLimit, false);
+});
 
 test('frescura usa lecturas reales y distingue histórico, ausencia y marcas futuras', () => {
   assert.equal(readingFreshness(null, { now }).state, 'empty');

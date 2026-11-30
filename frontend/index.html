@@ -58,9 +58,10 @@
       <section id="panel-resumen" role="tabpanel" aria-labelledby="tab-resumen" tabindex="0">
         <div class="section-caption latest-caption"><h2>Última medición</h2><p id="latest-context">Esperando datos</p></div>
         <div class="metrics">
-          <article class="metric temperature">
+          <article id="temperature-metric" class="metric temperature">
             <div class="metric-label"><h3>Temperatura</h3><span class="metric-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0Z"/><path d="M12 7v10"/><circle cx="12" cy="18" r="1"/></svg></span></div>
             <p class="metric-value"><strong id="temperature">—</strong><span class="unit">°C</span></p>
+            <div id="temperature-status" class="temperature-status" role="status" aria-atomic="true"></div>
             <div id="temperature-sparkline" class="sparkline"></div>
             <dl id="summary-temperature" class="metric-stats"><div><dt>Mín</dt><dd id="temperature-min">—</dd></div><div><dt>Máx</dt><dd id="temperature-max">—</dd></div><div><dt>Prom</dt><dd id="temperature-avg">—</dd></div></dl>
           </article>

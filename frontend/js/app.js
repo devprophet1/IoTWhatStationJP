@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const { drawChart, drawCombined, drawSparkline, deviceName, colorFor } = window.WhaterCharts;
+  const { drawChart, drawCombined, drawSparkline, deviceName, colorFor, TEMPERATURE_LIMIT, isHighTemperature } = window.WhaterCharts;
   const { dateFormatter: date, limaInputToUtc, todayLima, TIME_ZONE } = window.WhaterTime;
   const { selectedRows, summarize, loadAllPages, readingFreshness, sessionIsRecent } = window.WhaterModel;
   const shortTime = new Intl.DateTimeFormat('es-PE', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
@@ -108,6 +108,15 @@
     visibleRows = selectedRows([...rows.values()], selected);
     const latest = visibleRows[0], summary = summarize(visibleRows);
     $('#temperature').textContent = format(latest?.temperatura); $('#humidity').textContent = format(latest?.humedad); $('#pressure').textContent = format(latest?.presion);
+    const temperatureStatus = $('#temperature-status');
+    const latestIsHot = isHighTemperature(latest?.temperatura);
+    $('#temperature-metric').dataset.high = String(latestIsHot);
+    const warning = latestIsHot
+      ? `Temperatura alta · Última lectura superior a ${TEMPERATURE_LIMIT} °C`
+      : isHighTemperature(summary.temperatura.max)
+        ? `El periodo seleccionado registra un máximo de ${format(summary.temperatura.max)} °C · Límite de ${TEMPERATURE_LIMIT} °C`
+        : '';
+    if (temperatureStatus.textContent !== warning) temperatureStatus.textContent = warning;
     $('#latest-context').textContent = latest ? `${deviceName(latest)} · ${date.format(new Date(latest.created_at))} Lima · ${sessionName(latest.session_key || latest.session_id || 'legacy')}` : 'Sin datos para la selección';
     $('#count').textContent = `${visibleRows.length} ${visibleRows.length === 1 ? 'medición completa' : 'mediciones completas'}`;
     $('#summary-count').textContent = visibleRows.length ? format(summary.total) : '—';

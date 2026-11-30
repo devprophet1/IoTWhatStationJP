@@ -51,6 +51,26 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = { id: 'test', device_id: '<sensor>', temperatura: 20, humedad: 60, presion: 1013, created_at: '2026-11-17T02:00:00Z' };
 const response = (readings) => ({ ok: true, json: async () => ({ readings }) });
 
+test('la tarjeta distingue una última lectura alta de un pico anterior', async () => {
+  const hot = { ...row, temperatura: 85 };
+  const normal = { ...row, id: 'next', temperatura: 80, created_at: '2026-11-17T02:00:03Z' };
+  let readings = [hot];
+  const page = dashboard(async () => response(readings));
+  await settle();
+  assert.equal(page.get('#temperature-metric').dataset.high, 'true');
+  assert.match(page.get('#temperature-status').textContent, /Temperatura alta.*80 °C/);
+
+  readings = [hot, normal];
+  await page.get('#refresh').events.click();
+  assert.equal(page.get('#temperature-metric').dataset.high, 'false');
+  assert.match(page.get('#temperature-status').textContent, /máximo de 85 °C/);
+  assert.match(page.get('#temperature-chart').children[0].textContent, /Zona roja.*80 °C/);
+
+  readings = [normal];
+  await page.get('#refresh').events.click();
+  assert.equal(page.get('#temperature-status').textContent, '');
+});
+
 test('dashboard muestra Lima, dibuja SVG y conserva datos ante errores periódicos', async () => {
   let fail = false;
   const page = dashboard(async () => { if (fail) throw new Error('network'); return response([row]); });

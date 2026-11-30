@@ -139,6 +139,16 @@ footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 3
 .metric-label h3 { font-size: 13px; color: #3e586a; }
 .metric-label .metric-icon { display: grid; place-items: center; padding: 7px; border-radius: 9px; background: #f3f7f8; color: var(--accent); }
 .temperature .metric-icon { background: #fbefe8; }.humidity .metric-icon { background: #eaf2fa; }.pressure .metric-icon { background: #e7f3ee; }
+.temperature[data-high="true"] { --accent: #b42318; border-color: #e2a39c; background: #fffbfa; }
+.temperature[data-high="true"] .metric-value strong { color: var(--accent); }
+.temperature[data-high="true"] .metric-icon { background: #fef0ed; }
+.temperature-status, .temperature-chart-note, .single-reading .temperature-chart-note {
+  color: #9b2218;
+  font-size: 12px;
+  font-weight: 600;
+}
+.temperature-status:not(:empty) { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fef0ed; }
+.temperature-chart-note { margin: 8px 0; }
 .metric .metric-value { margin: 5px 0 0; gap: 7px; }
 .metric-value strong { font-size: clamp(32px, 3vw, 40px); font-weight: 600; line-height: 1.25; }
 .metric-value .unit { font-size: 17px; color: #526d7c; }

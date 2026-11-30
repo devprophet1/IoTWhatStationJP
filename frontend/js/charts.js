@@ -8,6 +8,9 @@
   // Lima no tiene horario de verano: las marcas del eje se alinean a UTC−5 fijo.
   const LIMA_OFFSET = 5 * 3600000;
   const GAP = 15000;
+  const TEMPERATURE_LIMIT = 80;
+  const ALERT_COLOR = '#b42318';
+  const isHighTemperature = (value) => Number.isFinite(value) && value > TEMPERATURE_LIMIT;
   const INK = { grid: '#e6edf0', baseline: '#c8d5db', label: '#5a7381', crosshair: '#4f6977' };
   const number = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 2 });
   const hourFormat = new Intl.DateTimeFormat('es-PE', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -52,7 +55,7 @@
     if (minTime === maxTime) { minTime -= 30000; maxTime += 30000; }
     const min = values.reduce((a, b) => Math.min(a, b), Infinity), max = values.reduce((a, b) => Math.max(a, b), -Infinity);
     const pad = (max - min) * .12 || Math.max(Math.abs(min) * .02, 1);
-    return { groups, minTime, maxTime, min: min - pad, max: max + pad };
+    return { groups, minTime, maxTime, min: min - pad, max: max + pad, aboveLimit: field === 'temperatura' && isHighTemperature(max) };
   }
 
   // Tramos continuos: dos lecturas a más de 15 s se consideran un hueco real.
@@ -91,6 +94,15 @@
     const ticks = [];
     for (let value = Math.ceil(min / step) * step; value <= max + step * 1e-9; value += step) ticks.push(Number(value.toFixed(10)));
     return ticks;
+  }
+
+  function drawTemperatureZone(svg, left, right, top, bottom, y) {
+    const limit = y(TEMPERATURE_LIMIT);
+    const edge = Math.min(bottom, limit);
+    svg.append(svgNode('rect', { x: left, y: top, width: right - left, height: edge - top, fill: '#fef0ed' }));
+    if (limit <= bottom) {
+      svg.append(svgNode('line', { x1: left, x2: right, y1: limit, y2: limit, stroke: ALERT_COLOR, 'stroke-dasharray': '4 3' }));
+    }
   }
 
   const timeSteps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].map((minutes) => minutes * 60000);
@@ -135,6 +147,9 @@
     const x = (time) => plotLeft + (time - minTime) / (maxTime - minTime) * (plotRight - plotLeft);
     const svg = svgNode('svg', { class: 'time-chart', viewBox: `0 0 ${width} ${height}`, role: 'img', tabindex: '0', 'aria-label': config.label });
 
+    for (const lane of lanes) {
+      if (lane.aboveLimit) drawTemperatureZone(svg, plotLeft, plotRight, lane.top, lane.bottom, lane.y);
+    }
     const multiDay = dayFormat.format(minTime) !== dayFormat.format(maxTime);
     for (const time of timeTicks(minTime, maxTime, Math.max(2, Math.floor((plotRight - plotLeft) / (compact ? 64 : 92))))) {
       const px = x(time);
@@ -179,6 +194,9 @@
     svg.append(crosshair, ...markers);
 
     const frame = htmlNode('div', 'chart-frame');
+    if (lanes.some((lane) => lane.aboveLimit)) {
+      container.append(htmlNode('p', 'temperature-chart-note', `Zona roja · Temperatura superior a ${TEMPERATURE_LIMIT} °C`));
+    }
     if (config.stats) frame.append(config.stats);
     const tooltip = htmlNode('div', 'chart-tooltip');
     tooltip.setAttribute('role', 'status'); tooltip.setAttribute('aria-live', 'polite'); tooltip.setAttribute('aria-atomic', 'true');
@@ -285,7 +303,7 @@
     const colorOf = (row) => multi ? colorFor(Math.max(0, devices.indexOf(deviceName(row)))) : metrics[field].color;
     const rows = orderedRows(readings, [field]);
     renderTimeChart(container, {
-      lanes: [{ field, min: model.min, max: model.max, area: !multi, series: [...model.groups.values()].map((points) => ({ points, color: colorOf(points[0].reading), dashed: multi && devices.indexOf(deviceName(points[0].reading)) > 0 })) }],
+      lanes: [{ field, min: model.min, max: model.max, aboveLimit: model.aboveLimit, area: !multi, series: [...model.groups.values()].map((points) => ({ points, color: colorOf(points[0].reading), dashed: multi && devices.indexOf(deviceName(points[0].reading)) > 0 })) }],
       minTime: model.minTime, maxTime: model.maxTime, laneHeight: (compact) => compact ? 150 : 190,
       rows, fields: [field], colorOf, sessionName, stats: chartStats(rows, field),
       label: `${title}. Evolución por dispositivo en horario de Lima, UTC-5. Usa flechas izquierda y derecha para recorrer las lecturas. Datos detallados en Historial.`,
@@ -318,6 +336,7 @@
     const svg = svgNode('svg', { viewBox: '0 0 320 48', preserveAspectRatio: 'none', role: 'img', 'aria-label': `${metrics[field].label}: tendencia real del periodo; se respetan sesiones e intervalos sin datos` });
     const x = (time) => 2 + (time - model.minTime) / (model.maxTime - model.minTime) * 316;
     const y = (value) => 44 - (value - model.min) / (model.max - model.min) * 40;
+    if (model.aboveLimit) drawTemperatureZone(svg, 2, 318, 4, 44, y);
     for (const points of model.groups.values()) {
       svg.append(svgNode('path', { d: areaPath(points, x, y, 48), fill: metrics[field].color, 'fill-opacity': '.1', stroke: 'none' }));
       svg.append(svgNode('path', { d: pointPath(points, x, y), fill: 'none', stroke: metrics[field].color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
@@ -334,6 +353,9 @@
     const heading = htmlNode('strong', '', count === 1 ? 'Una lectura, todavía sin evolución' : `${count} lecturas en un mismo instante`);
     const caption = htmlNode('p', '', `${dateFormatter.format(new Date(row.created_at))} Lima · ${count === 1 ? `${deviceName(row)} · ${sessionName(row.session_key || row.session_id || 'Histórico sin sesión')}` : 'Consulta el detalle por dispositivo en Historial'}`);
     info.append(heading, caption);
+    if (fields.includes('temperatura') && readings.some((reading) => isHighTemperature(reading.temperatura))) {
+      info.append(htmlNode('p', 'temperature-chart-note', `Temperatura superior a ${TEMPERATURE_LIMIT} °C`));
+    }
     if (count === 1) {
       const values = htmlNode('div', 'single-values');
       for (const field of fields) {
@@ -356,7 +378,7 @@
     }
     const minTime = Math.min(...models.map(([, model]) => model.minTime)), maxTime = Math.max(...models.map(([, model]) => model.maxTime));
     renderTimeChart(container, {
-      lanes: models.map(([field, model]) => ({ field, min: model.min, max: model.max, area: true, series: [...model.groups.values()].map((points) => ({ points, color: metrics[field].color })) })),
+      lanes: models.map(([field, model]) => ({ field, min: model.min, max: model.max, aboveLimit: model.aboveLimit, area: true, series: [...model.groups.values()].map((points) => ({ points, color: metrics[field].color })) })),
       minTime, maxTime, laneHeight: (compact) => models.length === 1 ? 170 : compact ? 84 : 100,
       rows: orderedRows(readings, visible), fields: visible, colorOf: (row, field) => metrics[field].color, sessionName,
       label: `Evolución ambiental combinada: ${models.map(([field]) => metrics[field].label).join(', ')}. Un panel por variable con el mismo eje de tiempo, hora de Lima. Usa flechas izquierda y derecha para explorar las lecturas.`,
@@ -364,7 +386,7 @@
     });
   }
 
-  const api = { chartModel, drawChart, drawCombined, drawSparkline, trendModel, pointPath, niceTicks, timeTicks, colorFor, deviceName };
+  const api = { chartModel, drawChart, drawCombined, drawSparkline, trendModel, pointPath, niceTicks, timeTicks, colorFor, deviceName, TEMPERATURE_LIMIT, isHighTemperature };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.WhaterCharts = api;
 })();
