@@ -65,8 +65,8 @@ function project(row) {
     session_key: sessionKey(row.datos?.device_id, row.datos?.session_id),
     device_id: typeof row.datos?.device_id === 'string' ? row.datos.device_id : null,
     temperatura: Number.isFinite(row.datos?.temperatura) ? row.datos.temperatura : null,
-    humedad: Number.isFinite(row.datos?.humedad) ? row.datos.humedad : null,
     presion: Number.isFinite(row.datos?.presion) ? row.datos.presion : null,
+    altitud: Number.isFinite(row.datos?.altitud) ? row.datos.altitud : null,
     created_at: utcTimestamp(row.created_at) };
 }
 const isReading = (row) => !row.datos?.event || row.datos.event === 'reading';
@@ -138,7 +138,7 @@ const listDayReadings = (filters, getClient) => fetchPage(filters, getClient);
 async function daySummary(filters, getClient) {
   const rows = await allRows(filters, getClient);
   const summary = { total: rows.length, sesiones: new Set(rows.map((row) => row.session_key)).size };
-  for (const field of ['temperatura', 'humedad', 'presion']) {
+  for (const field of ['temperatura', 'altitud', 'presion']) {
     let min = Infinity, max = -Infinity, sum = 0, count = 0;
     for (const row of rows) if (Number.isFinite(row[field])) { min = Math.min(min, row[field]); max = Math.max(max, row[field]); sum += row[field]; count++; }
     summary[field] = { min: count ? min : null, max: count ? max : null, avg: count ? sum / count : null };

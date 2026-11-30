@@ -24,7 +24,7 @@ test('día de Lima, selección múltiple y cursores se validan sin limitar el hi
 });
 
 test('eventos MQTT, secuencias y compatibilidad con mensajes sin sesión', () => {
-  const reading = { device_id: 'test', temperatura: 20, humedad: 60, presion: 1013 };
+  const reading = { device_id: 'test', temperatura: 20, presion: 1013, altitud: 259.4 };
   assert.deepEqual(parseMqttPayload(bytes(reading)), reading);
   for (const event of ['session_start', 'session_end']) assert.equal(parseMqttPayload(bytes({ event, device_id: 'test', session_id: id })).event, event);
   assert.equal(parseMqttPayload(bytes({ ...reading, session_id: id, seq: 0 })).seq, 0);
@@ -115,6 +115,7 @@ test('cursor conserva microsegundos y rechaza contenido no válido para PostgRES
 test('consulta directa pagina 1205 mediciones, excluye eventos y calcula sesiones/resumen completos', async () => {
   const raw = Array.from({ length: 1205 }, (_, index) => ({ id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, datos: { device_id: 'a', session_id: 'historica-1', temperatura: 20, humedad: 60, presion: 1013 }, created_at: new Date(Date.parse('2026-11-16T14:00:00Z') + index * 3000).toISOString() }));
   raw[499].created_at = raw[500].created_at; // Empate justo en el cambio de página.
+  raw[0].datos.altitud = 259.4;
   raw.push({ id: '00000000-0000-4000-8000-000000002000', datos: { device_id: 'a', session_id: 'historica-1', event: 'session_end' }, created_at: '2026-11-16T16:00:00.000Z' });
   const requests = [];
   const client = createClient('https://example.invalid', 'test-key', { global: { fetch: async (url) => {
@@ -131,8 +132,12 @@ test('consulta directa pagina 1205 mediciones, excluye eventos y calcula sesione
   const full = await loadAllPages(({ after, snapshot }) => listDayReadings({ ...filters, after, snapshot }, () => client));
   assert.equal(full.readings.length, 1205); assert.equal(requests.length, 3);
   assert.ok(full.readings.every((r) => r.session_id === 'historica-1' && r.session_key === 'a:historica-1'));
+  assert.equal(Object.hasOwn(full.readings[0], 'humedad'), false);
+  assert.equal(full.readings[0].altitud, 259.4);
+  assert.equal(full.readings[1].altitud, null);
   const sessions = await listDaySessions(filters, () => client);
   assert.equal(sessions.length, 1); assert.equal(sessions[0].total, 1205); assert.equal(sessions[0].cierre_motivo, 'explicito');
   const summary = await daySummary(filters, () => client);
   assert.equal(summary.total, 1205); assert.equal(summary.temperatura.avg, 20);
+  assert.equal(summary.altitud.avg, 259.4);
 });

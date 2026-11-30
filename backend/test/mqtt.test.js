@@ -4,35 +4,45 @@ const { EventEmitter } = require('node:events');
 const { parseReading, saveReading } = require('../src/services/readings');
 const { connectMqtt, describeMqttError } = require('../src/mqtt/client');
 
-const reading = { device_id: 'station-test', temperatura: 23.5, humedad: 65, presion: 1013, extra: { bateria: 80 } };
+const reading = { device_id: 'station-test', temperatura: 23.5, presion: 1013, altitud: -10, extra: { bateria: 80 } };
+const bmp280 = { device_id: 'esp32_001', session_id: 'ses_esp32_001_xxxxxxxx', temperatura: 29.2, presion: 982.48, altitud: 259.4 };
 const payload = (value) => Buffer.from(JSON.stringify(value));
 
 test('valida la medición y preserva todos sus campos', () => {
   assert.deepEqual(parseReading(payload(reading)), reading);
-  assert.equal(parseReading(payload({ ...reading, temperatura: -10, humedad: 0 })).temperatura, -10);
-  assert.equal(parseReading(payload({ ...reading, humedad: 100 })).humedad, 100);
+  assert.deepEqual(parseReading(payload(bmp280)), bmp280);
+  assert.equal(parseReading(payload({ ...reading, temperatura: -10 })).temperatura, -10);
 });
 
 test('rechaza JSON y valores inválidos sin coerción', () => {
   assert.throws(() => parseReading(Buffer.from('{')));
   for (const value of [null, [], 1, {}, { ...reading, device_id: ' ' },
     { ...reading, device_id: 12 }, { ...reading, temperatura: '23' },
-    { ...reading, temperatura: null }, { ...reading, humedad: -1 },
-    { ...reading, humedad: 101 }, { ...reading, presion: 0 },
+    { ...reading, temperatura: null }, { ...reading, presion: 0 },
     { ...reading, presion: -1 }, { ...reading, presion: undefined }]) {
     assert.throws(() => parseReading(payload(value)));
   }
-  assert.throws(() => parseReading(Buffer.from('{"device_id":"test","temperatura":1e400,"humedad":50,"presion":1000}')));
 });
 
-test('inserta el objeto completo en mediciones.datos y propaga los fallos', async () => {
+test('rechaza lecturas sin altitud o con altitud inválida', () => {
+  for (const altitud of [undefined, '259.4', null, NaN]) {
+    assert.throws(() => parseReading(payload({ ...bmp280, altitud })), /altitud debe ser un número finito/);
+  }
+  const base = '{"device_id":"test","temperatura":25,"presion":1000,"altitud":';
+  assert.throws(() => parseReading(Buffer.from(base + 'NaN}')), /JSON inválido/);
+  assert.throws(() => parseReading(Buffer.from(base + '1e400}')), /altitud debe ser un número finito/);
+});
+
+test('inserta altitud en mediciones.datos, omite humedad y propaga los fallos', async () => {
   let inserted;
   const getClient = () => ({ from(table) {
     assert.equal(table, 'mediciones');
     return { async insert(row) { inserted = row; return { error: null }; } };
   } });
-  await saveReading(reading, getClient);
-  assert.deepEqual(inserted, { datos: reading });
+  await saveReading(bmp280, getClient);
+  assert.deepEqual(inserted, { datos: bmp280 });
+  await saveReading({ ...bmp280, humedad: 60 }, getClient);
+  assert.deepEqual(inserted, { datos: bmp280 });
   await assert.rejects(saveReading(reading, () => ({ from: () => ({ insert: async () => ({ error: { message: 'private detail' } }) }) })));
   await assert.rejects(saveReading(reading, () => { throw new Error('network failure'); }));
 });
@@ -77,13 +87,15 @@ test('suscribe al conectar y reconectar, procesa válidos y aísla errores', asy
   assert.equal(options.reconnectOnConnackError, true);
   client.emit('message', 'other/topic', payload(reading));
   client.emit('message', 'estacion/mediciones', Buffer.from('{'));
-  client.emit('message', 'estacion/mediciones', payload({ ...reading, humedad: 101 }));
+  client.emit('message', 'estacion/mediciones', payload({ ...bmp280, altitud: undefined }));
   client.emit('message', 'estacion/mediciones', payload({ ...reading, fail: true }));
   await settle();
   client.emit('message', 'estacion/mediciones', payload(reading));
+  client.emit('message', 'estacion/mediciones', payload(bmp280));
   await settle();
-  assert.deepEqual(saved, [reading]);
+  assert.deepEqual(saved, [reading, bmp280]);
   assert.ok(logs.some((line) => line.includes('descartado')));
+  assert.ok(logs.some((line) => line.includes('altitud debe ser un número finito')));
   assert.ok(logs.some((line) => line.includes('No se pudo guardar')));
   assert.ok(logs.some((line) => line.includes('Medición guardada')));
   assert.ok(!logs.join('\n').includes('secret-password'));

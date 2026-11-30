@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // DOM mínimo para probar la lógica de la página sin instalar un navegador.
-function dashboard(fetchImpl) {
+function dashboard(fetchImpl, { now = Date.now } = {}) {
   class Element {
     constructor() { this.children = []; this.value = ''; this.dataset = {}; this.style = {}; this.events = {}; this.attributes = {}; this.textContent = ''; }
     append(...nodes) { this.children.push(...nodes); }
@@ -22,7 +22,8 @@ function dashboard(fetchImpl) {
     return elements.get(key);
   };
   get('#limit').value = '200';
-  for (const key of ['#show-temperature', '#show-humidity', '#show-pressure']) get(key).checked = true;
+  get('#temperature-notification').hidden = true;
+  for (const key of ['#show-temperature', '#show-altitude', '#show-pressure']) get(key).checked = true;
   get('#filters').reset = () => {
     for (const id of ['#day', '#device', '#from', '#to']) get(id).value = '';
     get('#limit').value = '200';
@@ -31,7 +32,11 @@ function dashboard(fetchImpl) {
   const timers = new Map();
   let nextTimer = 0;
   const requests = [];
-  const context = vm.createContext({ document, Intl, Date, URLSearchParams, AbortController,
+  class DashboardDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [now()])); }
+    static now() { return now(); }
+  }
+  const context = vm.createContext({ document, Intl, Date: DashboardDate, URLSearchParams, AbortController,
     setTimeout: (callback, delay) => { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url, options) => {
@@ -51,24 +56,74 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const row = { id: 'test', device_id: '<sensor>', temperatura: 20, humedad: 60, presion: 1013, created_at: '2026-11-17T02:00:00Z' };
 const response = (readings) => ({ ok: true, json: async () => ({ readings }) });
 
-test('la tarjeta distingue una última lectura alta de un pico anterior', async () => {
-  const hot = { ...row, temperatura: 85 };
-  const normal = { ...row, id: 'next', temperatura: 80, created_at: '2026-11-17T02:00:03Z' };
-  let readings = [hot];
+test('el dashboard muestra altitud en la tarjeta, gráfica e historial', async () => {
+  const readings = [0, 3, 6].map((seconds) => ({
+    ...row, id: String(seconds), session_id: 'ses_esp32_001_prueba', altitud: seconds === 0 ? null : 259.4,
+    created_at: new Date(Date.parse(row.created_at) + seconds * 1000).toISOString()
+  }));
   const page = dashboard(async () => response(readings));
   await settle();
-  assert.equal(page.get('#temperature-metric').dataset.high, 'true');
-  assert.match(page.get('#temperature-status').textContent, /Temperatura alta.*80 °C/);
+  assert.equal(page.get('#status').dataset.state, 'success');
+  assert.equal(page.get('#temperature').textContent, '20');
+  assert.equal(page.get('#pressure-min').textContent, new Intl.NumberFormat('es-PE').format(row.presion));
+  const altitude = new Intl.NumberFormat('es-PE').format(259.4);
+  for (const id of ['#altitude', '#altitude-min', '#altitude-max', '#altitude-avg']) {
+    assert.equal(page.get(id).textContent, altitude);
+  }
+  assert.match(page.get('#altitude-chart').children[0].children[1].attributes['aria-label'], /Altitud/);
+  assert.equal(page.get('#readings-table').children[0].children[4].textContent, altitude);
+  assert.equal(page.get('#readings-table').children[2].children[4].textContent, '—');
+  const [graph, tooltip] = page.get('#combined-chart').children[0].children;
+  graph.events.keydown({ key: 'End', preventDefault() {} });
+  assert.equal(tooltip.dataset.visible, 'true');
+  assert.match(tooltip.children[0].textContent, /21:00:06 Lima/);
+  assert.match(tooltip.children[1].textContent, /<sensor>.*ses_esp32_001_prueba/);
+  const values = tooltip.children[2].children.map((item) => item.children[0].textContent);
+  assert.deepEqual(values, ['20 °C', `${altitude} m`, `${new Intl.NumberFormat('es-PE').format(row.presion)} hPa`]);
+});
 
+test('la notificación se puede cerrar y reaparece en un episodio nuevo', async () => {
+  let now = Date.parse('2026-11-17T14:00:00Z');
+  const hot = { ...row, temperatura: 85, created_at: new Date(now).toISOString() };
+  const readingAt = (seconds, temperatura) => ({
+    ...hot, id: String(seconds), temperatura, created_at: new Date(Date.parse(hot.created_at) + seconds * 1000).toISOString()
+  });
+  const normal = readingAt(3, 80);
+  let readings = [hot];
+  const page = dashboard(async () => response(readings), { now: () => now });
+  await settle();
+  assert.equal(page.get('#temperature-metric').dataset.state, 'high');
+  assert.match(page.get('#temperature-status').textContent, /Temperatura alta.*80 °C/);
+  assert.equal(page.get('#temperature-notification').hidden, false);
+  assert.match(page.get('#temperature-notification-detail').textContent, /<sensor> registró 85 °C/);
+  assert.match(page.get('#temperature-announcement').textContent, /Temperatura alta/);
+  page.get('#dismiss-temperature-notification').events.click();
+  assert.equal(page.get('#temperature-notification').hidden, true);
+
+  now += 2000;
+  readings = [hot, readingAt(2, 84)];
+  await page.get('#refresh').events.click();
+  assert.equal(page.get('#temperature-notification').hidden, true);
+
+  now += 2000;
   readings = [hot, normal];
   await page.get('#refresh').events.click();
-  assert.equal(page.get('#temperature-metric').dataset.high, 'false');
+  assert.equal(page.get('#temperature-metric').dataset.state, 'recovering');
   assert.match(page.get('#temperature-status').textContent, /máximo de 85 °C/);
   assert.match(page.get('#temperature-chart').children[0].textContent, /Zona roja.*80 °C/);
 
-  readings = [normal];
-  await page.get('#refresh').events.click();
+  const recovery = [...page.timers.values()].find((timer) => timer.delay === 59000);
+  now += 59000;
+  recovery.callback();
+  assert.equal(page.get('#temperature-metric').dataset.state, 'stable');
   assert.equal(page.get('#temperature-status').textContent, '');
+
+  now += 3000;
+  readings = [hot, normal, readingAt(66, 86)];
+  await page.get('#refresh').events.click();
+  assert.equal(page.get('#temperature-metric').dataset.state, 'high');
+  assert.equal(page.get('#temperature-notification').hidden, false);
+  assert.match(page.get('#temperature-notification-detail').textContent, /86 °C/);
 });
 
 test('dashboard muestra Lima, dibuja SVG y conserva datos ante errores periódicos', async () => {

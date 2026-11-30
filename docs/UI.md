@@ -18,7 +18,7 @@ credenciales o el esquema `mediciones(id,datos,created_at)`.
   página en escritorio y móvil vertical; en pantallas de poca altura se prioriza
   el espacio disponible para el contenido.
 
-Las tarjetas usan naranja para temperatura, azul para humedad y verde para presión.
+Las tarjetas usan naranja para temperatura, azul para altitud (m) y verde para presión (hPa).
 Las estadísticas incluyen todas las lecturas filtradas, no únicamente las filas
 visibles de tabla. La presión conserva su unidad original, sin asumir hPa.
 

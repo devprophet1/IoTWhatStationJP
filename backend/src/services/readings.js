@@ -13,13 +13,10 @@ function parseReading(payload) {
   if (typeof reading.device_id !== 'string' || !reading.device_id.trim()) {
     throw new Error('device_id debe ser una cadena no vacía');
   }
-  for (const field of ['temperatura', 'humedad', 'presion']) {
-    if (typeof reading[field] !== 'number' || !Number.isFinite(reading[field])) {
+  for (const field of ['temperatura', 'presion', 'altitud']) {
+    if (!Number.isFinite(reading[field])) {
       throw new Error(`${field} debe ser un número finito`);
     }
-  }
-  if (reading.humedad < 0 || reading.humedad > 100) {
-    throw new Error('humedad debe estar entre 0 y 100');
   }
   if (reading.presion <= 0) {
     throw new Error('presion debe ser mayor que cero');
@@ -44,7 +41,9 @@ async function saveReading(reading, getClient = getSupabase) {
     }
     // Solo las tres columnas existentes. created_at conserva su default UTC de
     // recepción; captured_at/timestamp del ESP32 se conservan dentro de datos.
-    const { error } = await client.from('mediciones').insert({ datos: reading });
+    const datos = { ...reading };
+    delete datos.humedad;
+    const { error } = await client.from('mediciones').insert({ datos });
     if (error) throw new Error('Error al insertar el mensaje en Supabase');
     return { duplicate: false };
   });
@@ -95,8 +94,8 @@ async function listReadings(filters, getClient = getSupabase) {
     id: row.id,
     device_id: typeof row.datos?.device_id === 'string' ? row.datos.device_id : null,
     temperatura: Number.isFinite(row.datos?.temperatura) ? row.datos.temperatura : null,
-    humedad: Number.isFinite(row.datos?.humedad) ? row.datos.humedad : null,
     presion: Number.isFinite(row.datos?.presion) ? row.datos.presion : null,
+    altitud: Number.isFinite(row.datos?.altitud) ? row.datos.altitud : null,
     created_at: utcTimestamp(row.created_at)
   }));
 }

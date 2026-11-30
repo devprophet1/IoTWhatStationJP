@@ -10,7 +10,7 @@
 
   function summarize(rows) {
     const summary = { total: rows.length, sesiones: new Set(rows.map(sessionKey)).size };
-    for (const field of ['temperatura', 'humedad', 'presion']) {
+    for (const field of ['temperatura', 'altitud', 'presion']) {
       let min = Infinity, max = -Infinity, sum = 0, n = 0;
       for (const row of rows) if (Number.isFinite(row[field])) {
         min = Math.min(min, row[field]); max = Math.max(max, row[field]); sum += row[field]; n++;

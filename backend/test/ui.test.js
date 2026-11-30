@@ -9,11 +9,11 @@ test('la alerta se activa solo para temperaturas superiores a 80 °C', () => {
     assert.equal(isHighTemperature(value), false);
   }
   assert.equal(isHighTemperature(80.01), true);
-  const rows = [{ created_at: new Date(now).toISOString(), temperatura: 80, humedad: 90 }];
+  const rows = [{ created_at: new Date(now).toISOString(), temperatura: 80, altitud: 90 }];
   assert.equal(chartModel(rows, 'temperatura').aboveLimit, false);
   rows.push({ created_at: new Date(now + 3000).toISOString(), temperatura: 81 });
   assert.equal(chartModel(rows, 'temperatura').aboveLimit, true);
-  assert.equal(chartModel(rows, 'humedad').aboveLimit, false);
+  assert.equal(chartModel(rows, 'altitud').aboveLimit, false);
 });
 
 test('frescura usa lecturas reales y distingue histórico, ausencia y marcas futuras', () => {

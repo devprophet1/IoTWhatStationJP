@@ -11,6 +11,9 @@
   let sessions = [], visibleRows = [], selected = null, cursor = '0';
   let filters = new URLSearchParams({ fecha: todayLima() });
   let controller, timer, lastSuccess, requestId = 0, tablePage = 0;
+  let temperatureTimer;
+  const temperatureAlerts = new Map();
+  const TEMPERATURE_RECOVERY_MS = 60000;
   $('#day').value = filters.get('fecha');
 
   const format = (value) => Number.isFinite(value) ? number.format(value) : '—';
@@ -86,7 +89,7 @@
     const table = $('#readings-table'); table.replaceChildren();
     for (const row of visibleRows.slice(tablePage * size, (tablePage + 1) * size)) {
       const tr = document.createElement('tr');
-      for (const value of [date.format(new Date(row.created_at)), deviceName(row), sessionName(row.session_key || row.session_id || 'legacy'), format(row.temperatura), format(row.humedad), format(row.presion)]) {
+      for (const value of [date.format(new Date(row.created_at)), deviceName(row), sessionName(row.session_key || row.session_id || 'legacy'), format(row.temperatura), format(row.altitud), format(row.presion)]) {
         const td = document.createElement('td'); td.textContent = value; tr.append(td);
       }
       table.append(tr);
@@ -100,23 +103,65 @@
   }
 
   function renderCombined() {
-    const fields = [['temperatura', '#show-temperature'], ['humedad', '#show-humidity'], ['presion', '#show-pressure']].filter(([, id]) => $(id).checked).map(([field]) => field);
-    drawCombined($('#combined-chart'), visibleRows, fields, sessionName);
+    const fields = [['temperatura', '#show-temperature'], ['altitud', '#show-altitude'], ['presion', '#show-pressure']].filter(([, id]) => $(id).checked).map(([field]) => field);
+    drawCombined($('#combined-chart'), visibleRows, fields);
+  }
+
+  function updateTemperatureStatus() {
+    clearTimeout(temperatureTimer);
+    const latest = visibleRows[0];
+    const source = JSON.stringify([latest?.device_id, latest?.session_key || latest?.session_id]);
+    const sameSource = (row) => row.device_id === latest.device_id &&
+      (row.session_key || row.session_id) === (latest.session_key || latest.session_id);
+    const latestIsHot = isHighTemperature(latest?.temperatura);
+    let state = 'empty', warning = '';
+    if (latestIsHot) {
+      state = 'high';
+      warning = `Temperatura alta · Última lectura superior a ${TEMPERATURE_LIMIT} °C`;
+    } else if (Number.isFinite(latest?.temperatura)) {
+      state = 'stable';
+      let recoveryStarted = Date.parse(latest.created_at);
+      for (const row of visibleRows) {
+        if (!sameSource(row)) continue;
+        if (!Number.isFinite(row.temperatura)) continue;
+        if (isHighTemperature(row.temperatura)) {
+          const remaining = recoveryStarted + TEMPERATURE_RECOVERY_MS - Date.now();
+          if (remaining > 0) {
+            state = 'recovering';
+            const peak = summarize(visibleRows).temperatura.max;
+            warning = `El periodo seleccionado registra un máximo de ${format(peak)} °C · Límite de ${TEMPERATURE_LIMIT} °C`;
+            temperatureTimer = setTimeout(updateTemperatureStatus, remaining);
+          }
+          break;
+        }
+        recoveryStarted = Date.parse(row.created_at);
+      }
+    }
+    $('#temperature-metric').dataset.state = state;
+    const temperatureStatus = $('#temperature-status');
+    if (temperatureStatus.textContent !== warning) temperatureStatus.textContent = warning;
+
+    if (document.hidden || filters.get('fecha') !== todayLima() || readingFreshness(latest).state !== 'recent' || state === 'empty') return;
+    const previous = temperatureAlerts.get(source);
+    const time = Date.parse(latest.created_at);
+    if (previous && time <= previous.time) return;
+    temperatureAlerts.set(source, { time, high: latestIsHot });
+    const recoveredSinceAlert = previous?.high && visibleRows.some((row) =>
+      sameSource(row) && Date.parse(row.created_at) > previous.time &&
+      Number.isFinite(row.temperatura) && !isHighTemperature(row.temperatura));
+    if (latestIsHot && (!previous?.high || recoveredSinceAlert)) {
+      const detail = `${deviceName(latest)} registró ${format(latest.temperatura)} °C. Límite de ${TEMPERATURE_LIMIT} °C.`;
+      $('#temperature-notification-detail').textContent = detail;
+      $('#temperature-notification').hidden = false;
+      $('#temperature-announcement').textContent = `Temperatura alta. ${detail}`;
+    }
   }
 
   function render() {
     visibleRows = selectedRows([...rows.values()], selected);
     const latest = visibleRows[0], summary = summarize(visibleRows);
-    $('#temperature').textContent = format(latest?.temperatura); $('#humidity').textContent = format(latest?.humedad); $('#pressure').textContent = format(latest?.presion);
-    const temperatureStatus = $('#temperature-status');
-    const latestIsHot = isHighTemperature(latest?.temperatura);
-    $('#temperature-metric').dataset.high = String(latestIsHot);
-    const warning = latestIsHot
-      ? `Temperatura alta · Última lectura superior a ${TEMPERATURE_LIMIT} °C`
-      : isHighTemperature(summary.temperatura.max)
-        ? `El periodo seleccionado registra un máximo de ${format(summary.temperatura.max)} °C · Límite de ${TEMPERATURE_LIMIT} °C`
-        : '';
-    if (temperatureStatus.textContent !== warning) temperatureStatus.textContent = warning;
+    $('#temperature').textContent = format(latest?.temperatura); $('#altitude').textContent = format(latest?.altitud); $('#pressure').textContent = format(latest?.presion);
+    updateTemperatureStatus();
     $('#latest-context').textContent = latest ? `${deviceName(latest)} · ${date.format(new Date(latest.created_at))} Lima · ${sessionName(latest.session_key || latest.session_id || 'legacy')}` : 'Sin datos para la selección';
     $('#count').textContent = `${visibleRows.length} ${visibleRows.length === 1 ? 'medición completa' : 'mediciones completas'}`;
     $('#summary-count').textContent = visibleRows.length ? format(summary.total) : '—';
@@ -124,7 +169,7 @@
     const selectedCount = sessions.filter((s) => selected === null || selected.has(s.id)).length;
     $('#summary-sessions-label').textContent = selectedCount === 1 ? 'sesión seleccionada' : 'sesiones seleccionadas';
     $('#summary-count-label').textContent = visibleRows.length === 1 ? 'medición' : 'mediciones';
-    for (const [field, id] of [['temperatura', 'temperature'], ['humedad', 'humidity'], ['presion', 'pressure']]) {
+    for (const [field, id] of [['temperatura', 'temperature'], ['altitud', 'altitude'], ['presion', 'pressure']]) {
       for (const stat of ['min', 'max', 'avg']) $(`#${id}-${stat}`).textContent = format(summary[field][stat]);
       drawSparkline($(`#${id}-sparkline`), visibleRows, field);
     }
@@ -141,9 +186,9 @@
     for (const row of rows.values()) if (row.device_id) knownDevices.add(row.device_id);
     for (const session of sessions) if (session.device_id) knownDevices.add(session.device_id);
     $('#devices').replaceChildren(...[...knownDevices].sort().map((device) => { const option = document.createElement('option'); option.value = device; return option; }));
-    drawChart($('#temperature-chart'), visibleRows, 'temperatura', 'Temperatura', devices, sessionName);
-    drawChart($('#humidity-chart'), visibleRows, 'humedad', 'Humedad relativa', devices, sessionName);
-    drawChart($('#pressure-chart'), visibleRows, 'presion', 'Presión atmosférica', devices, sessionName);
+    drawChart($('#temperature-chart'), visibleRows, 'temperatura', 'Temperatura', devices);
+    drawChart($('#altitude-chart'), visibleRows, 'altitud', 'Altitud', devices);
+    drawChart($('#pressure-chart'), visibleRows, 'presion', 'Presión atmosférica', devices);
     renderCombined(); renderTable();
   }
 
@@ -245,6 +290,28 @@
     });
   }
   $('#open-graphs').addEventListener('click', () => switchTab('graficas', true));
+  $('#dismiss-temperature-notification').addEventListener('click', () => {
+    $('#temperature-notification').hidden = true;
+    $('#temperature-announcement').textContent = '';
+  });
+  let openMetricInfo = null;
+  function closeMetricInfo() {
+    openMetricInfo?.setAttribute('aria-expanded', 'false');
+    openMetricInfo = null;
+  }
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('.metric-info');
+    if (event.target.closest('.metric-info-text')) return;
+    const wasOpen = button === openMetricInfo;
+    closeMetricInfo();
+    if (button && !wasOpen) {
+      button.setAttribute('aria-expanded', 'true');
+      openMetricInfo = button;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeMetricInfo();
+  });
   document.addEventListener('visibilitychange', () => { clearTimeout(timer); if (!document.hidden) refresh(); });
   function updateClock() {
     if (!document.hidden) updateFreshness();

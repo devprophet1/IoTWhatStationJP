@@ -19,9 +19,12 @@
 
   const metrics = {
     temperatura: { name: 'Temperatura', unit: '°C', label: 'Temperatura °C', color: '#cc764d', textColor: '#a65731' },
-    humedad: { name: 'Humedad', unit: '%', label: 'Humedad %', color: '#4587b1', textColor: '#246e9b' },
-    presion: { name: 'Presión', unit: '', label: 'Presión · sensor', color: '#176b65', textColor: '#176b65' }
+    altitud: { name: 'Altitud', unit: 'm', label: 'Altitud m', color: '#4587b1', textColor: '#246e9b' },
+    presion: { name: 'Presión', unit: 'hPa', label: 'Presión hPa', color: '#176b65', textColor: '#176b65' }
   };
+  const measurementContext = (row) => `${dateFormatter.format(new Date(row.created_at))} Lima`;
+  const measurementSource = (row) => `Dispositivo ${deviceName(row)} · Sesión ${row.session_id ?? 'sin identificador'}`;
+  const metricValue = (field, value) => Number.isFinite(value) ? `${format(value)} ${metrics[field].unit}` : format(value);
 
   const svgNode = (name, attributes = {}, text) => {
     const node = document.createElementNS(NS, name);
@@ -223,13 +226,13 @@
         markers[i].setAttribute('stroke', config.colorOf(row, lane.field)); markers[i].setAttribute('visibility', 'visible');
       });
       tooltip.replaceChildren();
-      const context = htmlNode('strong', 'tooltip-context', `${dateFormatter.format(new Date(row.created_at))} Lima`);
-      const meta = htmlNode('p', 'tooltip-meta', `${deviceName(row)} · ${config.sessionName(row.session_key || row.session_id || 'legacy')}`);
+      const context = htmlNode('strong', 'tooltip-context', measurementContext(row));
+      const meta = htmlNode('p', 'tooltip-meta', measurementSource(row));
       const values = htmlNode('div', 'tooltip-values');
       for (const field of config.fields) {
-        const item = htmlNode('span', '', `${metrics[field].label}: `);
+        const item = htmlNode('span', '', `${metrics[field].name}: `);
         item.style.setProperty?.('--swatch', config.colorOf(row, field));
-        item.append(htmlNode('b', '', format(row[field])));
+        item.append(htmlNode('b', '', metricValue(field, row[field])));
         values.append(item);
       }
       tooltip.append(context, meta, values);
@@ -291,12 +294,12 @@
     return stats;
   }
 
-  function drawChart(container, readings, field, title, devices, sessionName = (id) => id) {
+  function drawChart(container, readings, field, title, devices) {
     container.replaceChildren();
     const model = chartModel(readings, field);
     if (!model) { emptyState(container, 'Sin mediciones para este rango'); return; }
-    if (new Set(readings.map((row) => Date.parse(row.created_at))).size === 1) {
-      drawSingleReading(container, readings, [field], title, sessionName);
+    if (readings.length === 1) {
+      drawSingleReading(container, readings[0], [field], title);
       return;
     }
     const multi = devices.length > 1;
@@ -305,9 +308,9 @@
     renderTimeChart(container, {
       lanes: [{ field, min: model.min, max: model.max, aboveLimit: model.aboveLimit, area: !multi, series: [...model.groups.values()].map((points) => ({ points, color: colorOf(points[0].reading), dashed: multi && devices.indexOf(deviceName(points[0].reading)) > 0 })) }],
       minTime: model.minTime, maxTime: model.maxTime, laneHeight: (compact) => compact ? 150 : 190,
-      rows, fields: [field], colorOf, sessionName, stats: chartStats(rows, field),
+      rows, fields: [field], colorOf, stats: chartStats(rows, field),
       label: `${title}. Evolución por dispositivo en horario de Lima, UTC-5. Usa flechas izquierda y derecha para recorrer las lecturas. Datos detallados en Historial.`,
-      redraw: () => drawChart(container, readings, field, title, devices, sessionName)
+      redraw: () => drawChart(container, readings, field, title, devices)
     });
   }
 
@@ -344,45 +347,44 @@
     container.append(svg);
   }
 
-  function drawSingleReading(container, readings, fields, title, sessionName = (id) => id) {
-    const row = readings[0], count = readings.length;
+  function drawSingleReading(container, row, fields, title) {
     const card = htmlNode('div', 'single-reading');
-    card.setAttribute('role', 'img'); card.setAttribute('aria-label', `${title}. ${count} lectura(s) en un instante, horario de Lima. No hay evolución temporal.`);
+    card.setAttribute('role', 'group'); card.setAttribute('aria-label', `${title}. Una lectura, horario de Lima.`);
     const marker = htmlNode('span', 'single-marker', '•'); marker.setAttribute('aria-hidden', 'true');
     const info = htmlNode('div');
-    const heading = htmlNode('strong', '', count === 1 ? 'Una lectura, todavía sin evolución' : `${count} lecturas en un mismo instante`);
-    const caption = htmlNode('p', '', `${dateFormatter.format(new Date(row.created_at))} Lima · ${count === 1 ? `${deviceName(row)} · ${sessionName(row.session_key || row.session_id || 'Histórico sin sesión')}` : 'Consulta el detalle por dispositivo en Historial'}`);
+    const heading = htmlNode('strong', '', 'Una lectura, todavía sin evolución');
+    const caption = htmlNode('p', '', `${measurementContext(row)} · ${measurementSource(row)}`);
     info.append(heading, caption);
-    if (fields.includes('temperatura') && readings.some((reading) => isHighTemperature(reading.temperatura))) {
+    if (fields.includes('temperatura') && isHighTemperature(row.temperatura)) {
       info.append(htmlNode('p', 'temperature-chart-note', `Temperatura superior a ${TEMPERATURE_LIMIT} °C`));
     }
-    if (count === 1) {
-      const values = htmlNode('div', 'single-values');
-      for (const field of fields) {
-        const value = htmlNode('span', '', `${metrics[field].label}: ${format(row[field])}`); value.style.color = metrics[field].textColor; values.append(value);
-      }
-      info.append(values);
+    const values = htmlNode('div', 'single-values');
+    for (const field of fields) {
+      const value = htmlNode('span', '', `${metrics[field].name}: ${metricValue(field, row[field])}`);
+      value.style.color = metrics[field].textColor;
+      values.append(value);
     }
+    info.append(values);
     card.append(marker, info); container.append(card);
   }
 
   // Un panel por variable con eje de tiempo compartido: evita superponer tres escalas en un solo eje.
-  function drawCombined(container, readings, fields, sessionName = (id) => id) {
+  function drawCombined(container, readings, fields) {
     container.replaceChildren();
     const visible = fields.filter((field) => metrics[field]);
     const models = visible.map((field) => [field, chartModel(readings, field)]).filter(([, model]) => model);
     if (!models.length) { emptyState(container, visible.length ? 'Sin mediciones para esta selección' : 'Selecciona al menos una variable'); return; }
-    if (new Set(readings.map((row) => Date.parse(row.created_at))).size === 1) {
-      drawSingleReading(container, readings, visible, 'Evolución ambiental combinada', sessionName);
+    if (readings.length === 1) {
+      drawSingleReading(container, readings[0], visible, 'Evolución ambiental combinada');
       return;
     }
     const minTime = Math.min(...models.map(([, model]) => model.minTime)), maxTime = Math.max(...models.map(([, model]) => model.maxTime));
     renderTimeChart(container, {
       lanes: models.map(([field, model]) => ({ field, min: model.min, max: model.max, aboveLimit: model.aboveLimit, area: true, series: [...model.groups.values()].map((points) => ({ points, color: metrics[field].color })) })),
       minTime, maxTime, laneHeight: (compact) => models.length === 1 ? 170 : compact ? 84 : 100,
-      rows: orderedRows(readings, visible), fields: visible, colorOf: (row, field) => metrics[field].color, sessionName,
+      rows: orderedRows(readings, visible), fields: visible, colorOf: (row, field) => metrics[field].color,
       label: `Evolución ambiental combinada: ${models.map(([field]) => metrics[field].label).join(', ')}. Un panel por variable con el mismo eje de tiempo, hora de Lima. Usa flechas izquierda y derecha para explorar las lecturas.`,
-      redraw: () => drawCombined(container, readings, fields, sessionName)
+      redraw: () => drawCombined(container, readings, fields)
     });
   }
 

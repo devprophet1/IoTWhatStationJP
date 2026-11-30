@@ -6,7 +6,11 @@ dashboard HTML/CSS/JavaScript con gráficas SVG, sin frameworks de frontend.
 ## Base de datos actual
 
 Solo se utiliza `public.mediciones`: `id UUID`, `datos JSONB`, `created_at TIMESTAMPTZ`.
-`datos` contiene `device_id`, `session_id`, `temperatura`, `humedad` y `presion`.
+Las lecturas del BMP280 requieren `temperatura` (°C), `presion` (hPa) y
+`altitud` (m) como números finitos. `datos` conserva la medición y sus
+metadatos. La ingesta omite `humedad` en nuevas escrituras.
+Las API devuelven `altitud: null` para filas históricas sin ese dato.
+`altitud` se guarda como una clave de `datos` (JSONB) y la ingesta MQTT valida su tipo.
 El JSON completo se conserva. La API agrupa las sesiones por dispositivo e
 identificador JSONB; no utiliza tablas relacionales, RPC ni columnas auxiliares.
 

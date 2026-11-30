@@ -36,7 +36,7 @@ Inicio de sesión (sin valores de sensores):
 Lectura:
 
 ```json
-{"device_id":"esp32_001","session_id":"b494a113-6d3c-4f4b-a43e-11bf9792cb50","seq":0,"captured_at":"2026-11-23T14:00:03Z","temperatura":25.5,"humedad":65.2,"presion":1013.25}
+{"device_id":"esp32_001","session_id":"b494a113-6d3c-4f4b-a43e-11bf9792cb50","seq":0,"captured_at":"2026-11-23T14:00:03Z","temperatura":29.2,"presion":982.48,"altitud":259.4}
 ```
 
 Finalización normal mediante `session.finish()`:
@@ -81,8 +81,8 @@ session = SessionPublisher(client, DEVICE_ID)  # Una vez, fuera del bucle.
 session.start()
 try:
     while measurement_enabled():
-        temperatura, humedad, presion = read_real_sensors()
-        session.publish_reading(temperatura, humedad, presion)
+        temperatura, presion, altitud = read_real_sensors()
+        session.publish_reading(temperatura, presion, altitud)
         time.sleep(3)
 finally:
     session.finish()

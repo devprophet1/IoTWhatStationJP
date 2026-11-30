@@ -34,10 +34,10 @@ input, select { width: 100%; min-width: 0; height: 42px; background: #fafcfc; co
 h2 { font-size: 16px; margin: 0; font-weight: 600; }
 .section-caption p { color: #738794; font-size: 11px; margin: 7px 0 0; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.metric { border: 1px solid #dce4e7; border-radius: 10px; padding: 17px 20px 14px; background: white; position: relative; overflow: hidden; }
-.metric::before { content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 3px; background: var(--accent); }
+.metric { border: 1px solid #dce4e7; border-radius: 10px; padding: 17px 20px 14px; background: white; position: relative; }
+.metric::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; border-radius: 10px 0 0 10px; background: var(--accent); }
 .temperature { --accent: #cc764d; }
-.humidity { --accent: #4587b1; }
+.altitude { --accent: #4587b1; }
 .pressure { --accent: #36847c; }
 .metric-label { display: flex; justify-content: space-between; align-items: center; color: #5d7481; font-size: 13px; }
 .metric-label span { color: var(--accent); background: #f2f6f7; border-radius: 6px; padding: 5px 9px; font-size: 18px; }
@@ -79,7 +79,7 @@ footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 3
 .session-actions { display: flex; gap: 18px; }
 .metric-toggles { display: flex; flex-wrap: wrap; gap: 20px; border: 0; padding: 18px 0 10px; margin: 0; }
 .metric-choice { display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
-.metric-temp { color: #b05f38; }.metric-humidity { color: #337aa6; }.metric-pressure { color: #176b65; }
+.metric-temp { color: #b05f38; }.metric-altitude { color: #337aa6; }.metric-pressure { color: #176b65; }
 .chart-explanation { color: #738794; font-size: 11px; margin-bottom: 0; }
 .chart-tooltip { padding: 10px 12px; background: #f3f7f8; border-radius: 6px; color: #425d6d; font-size: 12px; min-height: 38px; }
 .table-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 16px; margin-top: 18px; font-size: 12px; color: #657d8a; }
@@ -137,22 +137,57 @@ footer { display: flex; justify-content: space-between; gap: 15px; margin-top: 3
 .latest-caption { align-items: start; }
 .latest-caption p { margin: 0; font-size: 10px; max-width: 65%; text-align: right; line-height: 1.5; overflow-wrap: anywhere; }
 .metric-label h3 { font-size: 13px; color: #3e586a; }
+.metric-label { position: relative; justify-content: flex-start; gap: 4px; }
+.metric-label .metric-icon { margin-left: auto; }
+.metric-info { width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: #eef4f7; color: #345468; font: inherit; font-weight: 700; cursor: pointer; }
+.metric-info-text { position: absolute; z-index: 3; inset: 100% 0 auto; padding: 10px 12px; border: 1px solid #d3dee4; border-radius: 8px; background: #fff; color: #2c485a; line-height: 1.5; box-shadow: 0 8px 24px rgba(21, 43, 58, .14); visibility: hidden; }
+.metric-info[aria-expanded="true"] + .metric-info-text { visibility: visible; }
+@media (hover: hover) {
+  .metric-info:hover + .metric-info-text, .metric-info-text:hover { visibility: visible; }
+}
 .metric-label .metric-icon { display: grid; place-items: center; padding: 7px; border-radius: 9px; background: #f3f7f8; color: var(--accent); }
-.temperature .metric-icon { background: #fbefe8; }.humidity .metric-icon { background: #eaf2fa; }.pressure .metric-icon { background: #e7f3ee; }
-.temperature[data-high="true"] { --accent: #b42318; border-color: #e2a39c; background: #fffbfa; }
-.temperature[data-high="true"] .metric-value strong { color: var(--accent); }
-.temperature[data-high="true"] .metric-icon { background: #fef0ed; }
+.temperature .metric-icon { background: #fbefe8; }.altitude .metric-icon { background: #eaf2fa; }.pressure .metric-icon { background: #e7f3ee; }
+.temperature[data-state="high"] { --accent: #b42318; border-color: #e2a39c; background: #fffbfa; }
+.temperature[data-state="high"] .metric-icon { background: #fef0ed; }
+.temperature[data-state="stable"] { --accent: #176b52; border-color: #b8d8c8; background: #f8fcfa; }
+.temperature[data-state="stable"] .metric-icon { background: #e7f3ee; }
+.temperature[data-state="high"] .metric-value strong,
+.temperature[data-state="stable"] .metric-value strong { color: var(--accent); }
 .temperature-status, .temperature-chart-note, .single-reading .temperature-chart-note {
   color: #9b2218;
   font-size: 12px;
   font-weight: 600;
 }
 .temperature-status:not(:empty) { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #fef0ed; }
+.temperature-notification {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 10px;
+  max-width: 400px;
+  margin-left: auto;
+  padding: 14px;
+  border: 1px solid #e2a39c;
+  border-left: 4px solid #b42318;
+  border-radius: 12px;
+  background: #fff9f8;
+  color: #80271f;
+  box-shadow: 0 8px 24px rgba(61, 23, 18, .16);
+}
+.temperature-notification-icon { display: grid; place-items: center; height: 32px; border-radius: 50%; background: #fce4e0; color: #a6261d; font-weight: 700; }
+.temperature-notification-copy strong { font-size: 15px; }
+.temperature-notification-copy p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.temperature-notification-close { width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 23px; line-height: 1; cursor: pointer; }
+.temperature-notification-close:hover { background: #fce4e0; }
 .temperature-chart-note { margin: 8px 0; }
 .metric .metric-value { margin: 5px 0 0; gap: 7px; }
 .metric-value strong { font-size: clamp(32px, 3vw, 40px); font-weight: 600; line-height: 1.25; }
 .metric-value .unit { font-size: 17px; color: #526d7c; }
-.metric-value .sensor-unit { font-size: 10px; max-width: 52px; line-height: 1.4; }
 .sparkline { min-height: 51px; display: flex; align-items: center; margin: 3px 0 8px; color: #5d7482; font-size: 10px; }
 .sparkline svg { display: block; width: 100%; height: 48px; }
 .sparkline-note { border-bottom: 1px dashed #d7e1e6; width: 100%; padding-bottom: 9px; }

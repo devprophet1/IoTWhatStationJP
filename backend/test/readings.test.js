@@ -23,7 +23,7 @@ test('valida límite, dispositivo, fechas y parámetros repetidos', () => {
 
 test('consulta JSONB con filtros antes del límite y devuelve solo los campos públicos en UTC', async () => {
   let requested;
-  const row = { id: '00000000-0000-4000-8000-000000000001', datos: { device_id: 'sensor/uno', temperatura: 0, humedad: 50, presion: 1013, privado: 'no devolver' }, created_at: '2026-11-16T21:00:00.123456-05:00' };
+  const row = { id: '00000000-0000-4000-8000-000000000001', datos: { device_id: 'sensor/uno', temperatura: 0, presion: 1013, altitud: 259.4, privado: 'no devolver' }, created_at: '2026-11-16T21:00:00.123456-05:00' };
   const client = createClient('https://example.invalid', 'test-key', { global: { fetch: async (url, options) => {
     requested = new URL(url);
     assert.equal(options.method, 'GET');
@@ -37,7 +37,7 @@ test('consulta JSONB con filtros antes del límite y devuelve solo los campos p�
   assert.equal(requested.searchParams.get('limit'), '10');
   assert.equal(requested.searchParams.get('datos->>device_id'), 'eq.sensor/uno');
   assert.deepEqual(requested.searchParams.getAll('created_at'), ['gte.2026-11-16T05:00:00.000Z', 'lt.2026-11-17T05:00:00.000Z']);
-  assert.deepEqual(result, [{ id: row.id, device_id: 'sensor/uno', temperatura: 0, humedad: 50, presion: 1013, created_at: '2026-11-17T02:00:00.123456Z' }]);
+  assert.deepEqual(result, [{ id: row.id, device_id: 'sensor/uno', temperatura: 0, presion: 1013, altitud: 259.4, created_at: '2026-11-17T02:00:00.123456Z' }]);
 });
 
 test('tolera campos históricos ausentes y propaga errores sin detalles privados', async () => {
@@ -45,6 +45,7 @@ test('tolera campos históricos ausentes y propaga errores sin detalles privados
   const [row] = await listReadings({ limit: 1 }, () => client);
   assert.equal(row.temperatura, null);
   assert.equal(row.device_id, null);
+  assert.equal(row.altitud, null);
   const failed = createClient('https://example.invalid', 'test-key', { global: { fetch: async () => new Response(JSON.stringify({ message: 'private-secret' }), { status: 403 }) } });
   await assert.rejects(listReadings({ limit: 1 }, () => failed), { message: 'No se pudieron consultar las mediciones' });
 });

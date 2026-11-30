@@ -18,7 +18,7 @@ const { encodeCursor, decodeCursor } = require('../src/services/daily');
     const day = todayLima(), first = '00000000-0000-4000-8000-000000000001', second = '00000000-0000-4000-8000-000000000002';
     const fixture = Array.from({ length: 1210 }, (_, index) => ({ id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, device_id: 'esp32_qa', session_id: index < 1200 ? first : second,
       session_key: `esp32_qa:${index < 1200 ? first : second}`,
-      temperatura: 24 + Math.sin(index / 60), humedad: 65 + Math.cos(index / 40) * 5, presion: 1013 + Math.sin(index / 50) * 2,
+      temperatura: 24 + Math.sin(index / 60), altitud: 260 + Math.cos(index / 40) * 5, presion: 982 + Math.sin(index / 50) * 2,
       created_at: new Date(Date.parse(limaInputToUtc(`${day}T${index < 1200 ? '09' : '15'}:00`)) + (index < 1200 ? index : index - 1200) * 3000).toISOString() }));
     await page.route('**/api/**', async (route) => {
       const url = new URL(route.request().url());
@@ -38,6 +38,12 @@ const { encodeCursor, decodeCursor } = require('../src/services/daily');
     assert.equal(await page.locator('#tab-resumen').getAttribute('aria-selected'), 'true');
     assert.equal(await page.locator('#panel-graficas').isVisible(), false);
     assert.equal(await page.locator('.sparkline svg').count(), 3);
+    const temperatureInfo = page.getByRole('button', { name: 'Información sobre temperatura' });
+    await temperatureInfo.hover();
+    assert.equal(await page.locator('#temperature-info').isVisible(), true);
+    await temperatureInfo.click();
+    await temperatureInfo.press('Escape');
+    assert.equal(await temperatureInfo.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('.session-state.active').count(), 0);
     assert.equal((await page.locator('#summary-count').textContent()).replace(/\D/g, ''), '1210');
     assert.equal(await page.locator('#readings-table tr').count(), 200);
@@ -50,20 +56,36 @@ const { encodeCursor, decodeCursor } = require('../src/services/daily');
     assert.equal((await page.locator('#summary-count').textContent()).replace(/\D/g, ''), '1200');
     await page.locator('#select-none').click(); assert.equal(await page.locator('#temperature').textContent(), '—');
     await page.locator('#select-all').click();
-    await page.locator('#show-humidity').uncheck();
+    await page.locator('#show-altitude').uncheck();
     await page.locator('#show-pressure').uncheck();
     assert.equal(await page.locator('#combined-chart path[stroke="#4587b1"]').count(), 0);
     assert.equal(await page.locator('#combined-chart path[stroke="#cc764d"]').count(), 2);
-    await page.locator('#show-humidity').check(); await page.locator('#show-pressure').check();
+    await page.locator('#show-altitude').check(); await page.locator('#show-pressure').check();
     await page.locator('#combined-chart svg').press('Home');
     assert.equal(await page.locator('.tooltip-values span').count(), 3);
     assert.match(await page.locator('.tooltip-context').textContent(), /Lima/);
+    assert.match(await page.locator('#combined-chart .tooltip-meta').textContent(), new RegExp(`esp32_qa.*${first}`));
+    assert.match(await page.locator('#combined-chart .tooltip-values').textContent(), /°C.* m.*hPa/);
     await page.locator('#tab-resumen').press('ArrowRight');
     assert.equal(await page.locator('#tab-graficas').getAttribute('aria-selected'), 'true');
     await page.locator('#tab-resumen').click();
     await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });
     await page.screenshot({ path: process.env.WHATER_SCREENSHOT || path.join(require('node:os').tmpdir(), 'whater-dashboard-sessions.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    const devtools = await context.newCDPSession(page);
+    await devtools.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const tap = async (locator, leftOffset) => {
+      await locator.scrollIntoViewIfNeeded();
+      const box = await locator.boundingBox();
+      const x = box.x + (leftOffset ?? box.width / 2), y = box.y + box.height / 2;
+      await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await devtools.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await tap(page.getByRole('button', { name: 'Información sobre altitud' }));
+    await page.locator('#altitude-info').waitFor({ state: 'visible' });
+    await tap(page.locator('#combined-chart svg'), 43);
+    await page.locator('#combined-chart .chart-tooltip[data-visible="true"]').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#combined-chart .tooltip-values').textContent(), /°C.* m.*hPa/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.locator('#tab-historial').click();
     assert.equal(await page.locator('#panel-historial').isVisible(), true);

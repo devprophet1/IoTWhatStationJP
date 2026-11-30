@@ -70,19 +70,19 @@ class SessionPublisher:
         self._send({"event": "session_start", "device_id": self.device_id,
                     "session_id": self.session_id, "timestamp": self.started_at})
 
-    def publish_reading(self, temperatura, humedad, presion):
+    def publish_reading(self, temperatura, presion, altitud):
         if self.closed:
             raise ValueError("Sesión finalizada")
         if not all(isinstance(value, (int, float)) and math.isfinite(value)
-                   for value in (temperatura, humedad, presion)):
+                   for value in (temperatura, presion, altitud)):
             raise ValueError("Lecturas no válidas")
-        if not 0 <= humedad <= 100 or presion <= 0:
+        if presion <= 0:
             raise ValueError("Lecturas fuera de rango")
         if self.started_at is None:
             self.start()
         self._send({"device_id": self.device_id, "session_id": self.session_id,
                     "seq": self.seq, "captured_at": utc_now(),
-                    "temperatura": temperatura, "humedad": humedad, "presion": presion})
+                    "temperatura": temperatura, "presion": presion, "altitud": altitud})
         self.seq += 1
 
     def finish(self):
